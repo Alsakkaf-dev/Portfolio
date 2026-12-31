@@ -1,5 +1,5 @@
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,phone=matchMedia('(max-width:699px)');
 
 // Case notes open in a side sheet.
 for(const d of $$('dialog')){
@@ -10,7 +10,8 @@ for(const d of $$('dialog')){
 }
 for(const b of $$('[data-open]'))b.onclick=()=>document.getElementById(b.dataset.open).showModal();
 
-for(const a of $$('#menu a'))a.onclick=()=>$('#menu').hidePopover();
+// Choosing a place in the list closes it and walks there.
+for(const a of $$('.all a'))a.onclick=()=>$('#d-all').close();
 
 // The rules of the VOLIN oil finder: exact viscosity, and an API category that is the same or newer.
 const LEVELS={petrol:['SJ','SL','SM','SN','SN PLUS','SP'],diesel:['CF-4','CG-4','CH-4','CI-4','CJ-4','CK-4','FA-4']};
@@ -31,65 +32,114 @@ function find(){
     :api==='FA-4'?`FA-4 is a separate category, so API ${oil.api} cannot replace it. This one is not a match.`
     :`The manual asks for ${api}, which is newer than API ${oil.api}. This one is not a match.`;
 }
-function lists(){const f=form.fuel.value;fill(form.grade,GRADES[f],'Choose a grade');fill(form.api,LEVELS[f],"I don't know");find()}
+function lists(){const f=form.fuel.value;fill(form.grade,GRADES[f],'Choose a grade');fill(form.api,LEVELS[f],"I don't know");form.grade.value=f==='petrol'?'5W-30':'20W-50';find()}
 form.addEventListener('change',e=>e.target.name==='fuel'?lists():find());
 form.addEventListener('submit',e=>e.preventDefault());
 form.reset();lists();
 
-// Packaging strip.
-const strip=$('.strip'),step=d=>strip.scrollBy({left:d*innerWidth*.7,behavior:calm?'auto':'smooth'});
-$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
+// The walk: every section is a stop in the town.
+const stops=$$('[data-stop]'),links=$$('.street a'),ids=stops.map(s=>s.id);
+const HOUSE={kazmo:'Kazmo',oils:'Oil shop',fahman:'Fahman Orders',borrow:'UTM Borrow',flood:'Flood alarm',maysara:'Maysara',workshop:'Workshop',school:'School',home:'Home'};
+let marks=[],town=null,here=-1;
+function measure(){
+  const vh=innerHeight,max=document.documentElement.scrollHeight-vh;
+  // For each stop: the scroll range in which the camera stands still.
+  marks=stops.map((s,i)=>{
+    const b=s.getBoundingClientRect(),t=b.top+scrollY,e=t+b.height;
+    if(i===0)return[0,phone.matches?vh*.12:vh*.2];
+    if(phone.matches){const c=$('.card',s).getBoundingClientRect(),ct=c.top+scrollY;return[Math.min(ct-vh*.8,max),Math.min(ct+c.height-vh*.45,max)]}
+    return[Math.min(t-vh*.12,max-2),Math.min(e-vh*.9,max)];
+  });
+}
+function where(y){
+  let i=0;while(i<marks.length-1&&y>=marks[i+1][0])i++;
+  if(i===marks.length-1||y<=marks[i][1])return i;
+  return i+(y-marks[i][1])/Math.max(1,marks[i+1][0]-marks[i][1]);
+}
+// The part of the screen that no card covers. The house is framed inside it.
+function room(i){
+  if(phone.matches)return i===0?[0,.36,1,1]:[.02,.09,.98,.66];
+  if(i===0)return[0,.33,1,.965];
+  const w=innerWidth,c=(Math.min(470,w*.5)+Math.max(14,Math.min(52,w*.034))+12)/w,r=stops[i].classList.contains('r');
+  return r?[0,.07,1-c,.95]:[c,.07,1,.95];
+}
+function walk(y,jump){
+  const v=where(y),n=Math.round(v);
+  if(n!==here){here=n;links.forEach(a=>{const on=a.hash==='#'+ids[n];on?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current')});town?.free(room(n),jump)}
+  town?.go(calm?n:v,jump);
+}
+// Links land where the card is fully in view.
+function visit(id,smooth=true){
+  const i=ids.indexOf(id);if(i<0)return;measure();
+  scrollTo({top:i===0?0:phone.matches?marks[i][0]+innerHeight*.12:marks[i][0]+innerHeight*.13,behavior:smooth&&!calm?'smooth':'instant'});
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('a[href^="#"]');if(!a)return;const id=a.hash.slice(1);
+  if(id==='contact'){e.preventDefault();const max=document.documentElement.scrollHeight;scrollTo({top:max,behavior:calm?'instant':'smooth'});const c=$('#home .card');c.scrollTo({top:c.scrollHeight});history.replaceState(null,'','#contact');return}
+  if(ids.includes(id)){e.preventDefault();visit(id);history.replaceState(null,'',a.hash);if(a.classList.contains('skip')){const h=$('h2',document.getElementById(id));h.tabIndex=-1;h.focus({preventScroll:true})}}
+});
 
-// The 3D stand loads only when it is close to the screen.
-new IntersectionObserver(async([e],o)=>{
-  if(!e.isIntersecting)return;o.disconnect();
+import('./assets/js/motion.js').then(({gsap,ScrollTrigger})=>{
+  gsap.registerPlugin(ScrollTrigger);measure();
+  ScrollTrigger.create({start:0,end:'max',onUpdate:s=>walk(s.scroll()),onRefresh:s=>{measure();here=-1;walk(s.scroll())}});
+  addEventListener('load',()=>ScrollTrigger.refresh());
+  if(location.hash&&ids.includes(location.hash.slice(1)))visit(location.hash.slice(1),false);
+  if(!calm&&scrollY<40)gsap.from('.intro>*',{y:34,opacity:0,duration:1.1,stagger:.1,ease:'power3.out',clearProps:'all'});
+  document.fonts?.ready.then(()=>ScrollTrigger.refresh());
+});
+
+// The 3D town. Until it is ready, or if it cannot run, the picture of the gate stays.
+const canvas=$('#scene');
+(async()=>{
+  try{
+    const {mountTown}=await import('./assets/js/town.js');
+    town=await mountTown(canvas,{still:calm});
+    measure();here=-1;walk(scrollY,true);$('.world').classList.add('on');window.town=town;
+    for(const i of $$('.card img'))i.loading='eager';
+  }catch(err){console.warn('The 3D town is not available, showing the picture.',err);return}
+  addEventListener('resize',()=>town.free(room(Math.max(0,here)),true));
+  const sign=$('.sign'),fine=matchMedia('(hover:hover) and (pointer:fine)').matches;
+  const over=e=>!e.target.closest?.('.card,.top,.street,dialog,.btn');
+  if(fine&&!calm){
+    addEventListener('pointermove',e=>{
+      town.point(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1);
+      const h=here>0&&over(e)&&town.hit(e.clientX,e.clientY),on=!!h&&HOUSE[h.name]&&ids[here]!==h.name;
+      sign.classList.toggle('on',on);document.documentElement.style.cursor=on?'pointer':'';
+      if(on){sign.textContent=HOUSE[h.name];const w=sign.offsetWidth;sign.style.transform=`translate(${Math.max(8,Math.min(innerWidth-w-8,e.clientX-w/2))}px,${Math.max(76,e.clientY-58)}px)`}
+    });
+  }
+  addEventListener('click',e=>{
+    if(!over(e)||here<1||$('dialog[open]')||e.target.closest('a,button'))return;
+    const h=town.hit(e.clientX,e.clientY);
+    if(h&&HOUSE[h.name]&&ids[here]!==h.name){sign.classList.remove('on');visit(h.name)}
+    else if(ids[here]==='pitch')town.kick();
+  });
+})();
+$('#kick').onclick=()=>town?.kick();
+
+// Flood alarm. Longest response in 500 cycles, measured on QNX, replayed 100 times slower.
+const RUNS=[{ms:51.244,late:165},{ms:51.291,late:165},{ms:3.15,late:0}],alarm=$('#alarm'),num=$('output',alarm),say=$('.meter p',alarm);
+let run=0,timers=[];
+function dry(){run++;timers.forEach(clearTimeout);timers=[];town?.alarm(false);town?.flood(false)}
+alarm.addEventListener('submit',e=>{
+  e.preventDefault();dry();const me=run,r=RUNS[alarm.mode.value],t0=performance.now();town?.flood(true);say.textContent='The water is rising. The alarm is waiting for its turn.';
+  (function tick(){
+    if(me!==run)return;const ms=Math.min(r.ms,(performance.now()-t0)/100);num.textContent=ms.toFixed(1)+' ms';
+    if(ms<r.ms)return void requestAnimationFrame(tick);
+    num.textContent=(r.ms>10?r.ms.toFixed(1):r.ms.toFixed(2))+' ms';town?.alarm(true);
+    say.textContent=r.late?`Too late. The limit is 20 ms. ${r.late} of 500 alarms missed it.`:'On time. The limit is 20 ms. None of the 500 alarms missed it.';
+    timers=[setTimeout(()=>{if(me===run){town?.alarm(false);town?.flood(false)}},5200)];
+  })();
+});
+alarm.addEventListener('change',()=>{dry();num.textContent='0.0 ms';say.textContent='Now raise the water.'});
+
+// The real print file of the stand opens inside its sheet.
+let stand;
+$('[data-open="d-stand"]').addEventListener('click',async()=>{
+  if(stand)return;stand=true;
   try{
     const {mountStand}=await import('./assets/js/stand.js');
     const s=await mountStand($('#stand'),{onReady:()=>$('.viewer').classList.add('ready')});
-    $('#open').oninput=ev=>s.open(ev.target.value/100);
-    s.open($('#open').value/100);
-  }catch(err){console.warn('3D view is not available, showing the picture.',err)}
-},{rootMargin:'600px'}).observe($('.viewer'));
-
-if(!calm)import('./assets/js/motion.js').then(({gsap,ScrollTrigger})=>{
-  gsap.registerPlugin(ScrollTrigger);
-  const items=$$('.it').filter(i=>i.offsetWidth);
-  // Things land on the headline, then the headline rises into place.
-  if(scrollY<innerHeight*.5){
-    gsap.from('.ln>span',{yPercent:112,duration:1.1,stagger:.09,ease:'power4.out'});
-    gsap.from($$('.it img').filter(i=>i.offsetWidth),{y:()=>-innerHeight*.9,rotation:()=>gsap.utils.random(-14,14),duration:1.25,delay:.25,stagger:.08,ease:'bounce.out',transformOrigin:'50% 100%'});
-  }
-  // They make room for the pointer and settle back.
-  if(matchMedia('(hover:hover) and (pointer:fine)').matches){
-    const hero=$('.hero'),mv=items.map(el=>({el,x:gsap.quickTo(el,'x',{duration:.9,ease:'elastic.out(1,.55)'}),r:gsap.quickTo(el,'rotation',{duration:.9,ease:'elastic.out(1,.5)'})}));
-    let mid=[];
-    const measure=()=>mid=items.map(el=>{const b=el.getBoundingClientRect();return b.left+b.width/2-gsap.getProperty(el,'x')});
-    hero.addEventListener('pointerenter',measure);
-    hero.addEventListener('pointermove',e=>{
-      if(!mid.length)measure();
-      const top=$('.shelf').getBoundingClientRect(),near=e.clientY<top.bottom+40,R=innerWidth*.2;
-      mv.forEach((m,i)=>{
-        const d=mid[i]-e.clientX,f=near?Math.max(0,1-Math.abs(d)/R):0;
-        const over=Math.abs(d)<m.el.offsetWidth*.42;          // the one under the pointer stays reachable
-        m.x(over?0:Math.sign(d)*f*56);m.r(over?0:Math.sign(d)*f*9);
-      });
-    });
-    hero.addEventListener('pointerleave',()=>mv.forEach(m=>{m.x(0);m.r(0)}));
-  }
-  const up=(t,v,o={})=>gsap.from(t,{...v,ease:'power3.out',duration:1,scrollTrigger:{trigger:o.trigger||t,start:o.start||'top 86%',once:true}});
-  $$('.rise').forEach(h=>up(h,{y:46,opacity:0}));
-  // Kazmo's windows start stacked and slide out to show what each one does.
-  const w={trigger:'.windows',start:'top 88%',end:'top 22%',scrub:.6};
-  gsap.from('.w-build',{xPercent:52,yPercent:-22,scale:.82,ease:'none',scrollTrigger:w});
-  gsap.from('.w-call',{xPercent:-62,yPercent:-34,scale:.82,ease:'none',scrollTrigger:w});
-  // The side phones come out from behind the first one.
-  const p={trigger:'.phones',start:'top 78%',end:'top 18%',scrub:.6};
-  gsap.from('.phones img:nth-child(1)',{xPercent:78,rotation:-9,ease:'none',scrollTrigger:p});
-  gsap.from('.phones img:nth-child(3)',{xPercent:-78,rotation:9,ease:'none',scrollTrigger:p});
-  // Bars grow to their measured time.
-  gsap.from('.bar i',{scaleY:0,duration:1.1,stagger:.18,ease:'power2.out',scrollTrigger:{trigger:'.plot',start:'top 70%',once:true}});
-  $$('.c').forEach((c,i)=>up(c,{y:70},{start:'top 95%'}));
-  up('.parts',{x:90,opacity:0});
-  up('.face img',{yPercent:16},{trigger:'.face',start:'top 75%'});
-  addEventListener('load',()=>ScrollTrigger.refresh());
+    $('#open').oninput=ev=>s.open(ev.target.value/100);s.open($('#open').value/100);
+  }catch(err){stand=false;console.warn('3D view is not available, showing the picture.',err)}
 });

@@ -4,7 +4,7 @@ import {Scene,PerspectiveCamera,WebGLRenderer,BufferGeometry,BufferAttribute,Box
 const C=[50,28.5,71.33],LEAN=Math.PI/10;
 function face(){
   const c=document.createElement('canvas');c.width=752;c.height=1144;const x=c.getContext('2d');
-  x.fillStyle='#fff';x.fillRect(0,0,752,1144);x.fillStyle='#17203d';x.font='700 106px "Red Hat Display",sans-serif';
+  x.fillStyle='#fff';x.fillRect(0,0,752,1144);x.fillStyle='#17203d';x.font='700 106px Alexandria,sans-serif';
   x.fillText('Tap your',84,250);x.fillText('phone here',84,374);
   x.strokeStyle='#ff6a2b';x.lineWidth=26;x.lineCap='round';
   for(let i=0;i<4;i++){x.beginPath();x.arc(150,740,70+i*74,-.85,.85);x.stroke()}
@@ -17,7 +17,7 @@ export async function mountStand(canvas,{still=false,onReady}={}){
   let off=8+nv*6;off+=off%4;
   const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(pos,3));g.setIndex(new BufferAttribute(new Uint32Array(buf,off,ni),1));
   const flat=g.toNonIndexed();flat.computeVertexNormals();g.dispose();
-  await document.fonts?.load('700 40px "Red Hat Display"').catch(()=>{});
+  await document.fonts?.load('700 40px Alexandria').catch(()=>{});
   const r=new WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:still});
   r.outputColorSpace=SRGBColorSpace;r.shadowMap.enabled=true;r.shadowMap.type=PCFShadowMap;
   const s=new Scene(),cam=new PerspectiveCamera(28,1,10,3000);
