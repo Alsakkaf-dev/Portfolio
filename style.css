@@ -116,3 +116,5 @@ body:has(dialog[open]){overflow:hidden}
   .hero h1 span,.face,.hero p,.hero .row{animation:up 1s var(--ease) both}.face{--x:-50%}.hero p,.hero .row{animation-delay:.25s}
   @keyframes up{from{opacity:0;translate:0 36px}}
 }
+
+@media(max-width:480px){.top a{font-size:14px;padding:12px 9px}.top .dark{padding:12px 13px}}
